@@ -8,21 +8,58 @@ from graph import NoPathError, ensure_path
 from output import format_turns
 from parser import ParseError, parse_map
 from pathfinder import PlanningError, plan_fleet
+from renderer import render_turns
 from simulation import SimulationError, simulate
+
+_USAGE = "usage: fly_in.py <map> [--render]"
+
+
+def _parse_args(argv: list[str]) -> tuple[str, bool] | None:
+    """Parse the map path and optional --render flag."""
+    path: str | None = None
+    force_render = False
+    for arg in argv:
+        if arg == "--render":
+            if force_render:
+                return None
+            force_render = True
+        elif arg.startswith("-"):
+            return None
+        elif path is None:
+            path = arg
+        else:
+            return None
+    if path is None:
+        return None
+    return path, force_render
+
+
+def _stderr_is_tty() -> bool:
+    """Return whether standard error is an interactive terminal."""
+    try:
+        return sys.stderr.isatty()
+    except (OSError, ValueError):
+        return False
 
 
 def main(argv: list[str]) -> int:
     """Run the simulator for a single map path and return an exit code."""
-    if len(argv) != 1:
-        print("usage: fly_in.py <map>", file=sys.stderr)
+    parsed = _parse_args(argv)
+    if parsed is None:
+        print(_USAGE, file=sys.stderr)
         return 1
-    path = argv[0]
+    path, force_render = parsed
     try:
         network = parse_map(path)
         ensure_path(network)
         routes = plan_fleet(network)
         turns = simulate(network, routes)
         print(format_turns(turns))
+        sys.stdout.flush()
+        if force_render:
+            render_turns(network, turns, use_color=True)
+        elif _stderr_is_tty():
+            render_turns(network, turns)
     except FileNotFoundError:
         print(f"Error: file not found: {path}", file=sys.stderr)
         return 1
