@@ -1,4 +1,4 @@
-.PHONY: install run debug test clean lint lint-strict
+.PHONY: install run render debug test clean lint lint-strict
 
 PYTHON ?= python3
 MAP ?= maps/easy/01_linear_path.txt
@@ -8,6 +8,9 @@ install:
 
 run:
 	$(PYTHON) fly_in.py $(MAP)
+
+render:
+	$(PYTHON) fly_in.py $(MAP) --render
 
 debug:
 	$(PYTHON) -m pdb fly_in.py $(MAP)
