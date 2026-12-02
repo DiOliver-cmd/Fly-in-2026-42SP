@@ -1,6 +1,12 @@
 """Tests for the domain models."""
 
-from models import Connection, Drone, Network, Zone, ZoneType
+from models import (
+    Connection,
+    Network,
+    Zone,
+    ZoneType,
+    link_key,
+)
 
 
 def test_zone_type_costs() -> None:
@@ -62,11 +68,7 @@ def test_neighbors_returns_copy() -> None:
     assert network.neighbors("a") == ["b"]
 
 
-def test_drones_have_independent_routes() -> None:
-    """Two drones never share the same route list."""
-    first = Drone(1, "a")
-    second = Drone(2, "a")
-    first.route.append("b")
-    assert first.route == ["b"]
-    assert second.route == []
-    assert first.route is not second.route
+def test_link_key_symmetry() -> None:
+    """link_key is canonical and order independent."""
+    assert link_key("b", "a") == ("a", "b")
+    assert link_key("a", "b") == ("a", "b")

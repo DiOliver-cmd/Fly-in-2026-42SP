@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from models import Network
+from models import Network, link_key
 from reservations import Route, Step
 
 
@@ -34,12 +34,6 @@ class Turn:
     moves: tuple[Move, ...]
 
 
-def _canonical(link: tuple[str, str]) -> tuple[str, str]:
-    """Return the order-independent key of a bidirectional link."""
-    first, second = sorted(link)
-    return (first, second)
-
-
 def _other_endpoint(
     link: tuple[str, str], zone: str
 ) -> str:
@@ -67,7 +61,7 @@ def _validate_normal_move(
         raise SimulationError(
             f"'{source}' and '{target}' are not connected"
         )
-    if _canonical((source, target)) not in network.connections:
+    if link_key(source, target) not in network.connections:
         raise SimulationError(
             f"missing connection '{source}-{target}'"
         )
@@ -78,7 +72,7 @@ def _validate_link_departure(
 ) -> None:
     """Check that a restricted link leaves a zone towards a cost-2 zone."""
     target = _other_endpoint(link, source)
-    key = _canonical(link)
+    key = link_key(link[0], link[1])
     if key not in network.connections:
         raise SimulationError(
             f"missing connection '{key[0]}-{key[1]}'"
@@ -219,7 +213,7 @@ def _bump_link(
     turn: int,
 ) -> None:
     """Record a link use and enforce its capacity."""
-    key = _canonical(link)
+    key = link_key(link[0], link[1])
     entry = (key, turn)
     count = link_use.get(entry, 0) + 1
     link_use[entry] = count
@@ -272,7 +266,7 @@ def _build_turns(
         last_zone: str | None = None
         for step in route.steps:
             if step.link is not None:
-                key = _canonical(step.link)
+                key = link_key(step.link[0], step.link[1])
                 by_turn.setdefault(step.turn, {})[route.drone_id] = Move(
                     route.drone_id, link=key
                 )
