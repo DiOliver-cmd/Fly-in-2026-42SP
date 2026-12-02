@@ -9,7 +9,7 @@
 #   PYTHON  interpretador usado (padrão: python3)
 #   MAP     mapa passado para run/debug (padrão: maps/easy/01_linear_path.txt)
 
-.PHONY: install run debug test clean lint lint-strict
+.PHONY: install run render debug test clean lint lint-strict
 
 PYTHON ?= python3
 MAP ?= maps/easy/01_linear_path.txt
@@ -21,6 +21,10 @@ install:
 # Executa o simulador no mapa indicado por MAP.
 run:
 	$(PYTHON) fly_in.py $(MAP)
+
+# Executa o simulador forçando a visualização ANSI no terminal (stderr).
+render:
+	$(PYTHON) fly_in.py $(MAP) --render
 
 # Executa o simulador sob o depurador pdb.
 debug:
