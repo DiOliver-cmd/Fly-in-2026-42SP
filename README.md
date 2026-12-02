@@ -12,7 +12,7 @@ espaço-tempo e representação visual no terminal.
 
 ```
 fly_in.py          # entry point
-models.py          # Zone, Connection, Drone, Network, ZoneType (OO)
+models.py          # Zone, Connection, Network, ZoneType (OO)
 parser.py          # leitura dos mapas
 graph.py           # grafo próprio e alcançabilidade (BFS)
 pathfinder.py      # busca espaço-tempo

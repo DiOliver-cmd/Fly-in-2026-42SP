@@ -4,13 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from models import Network
-
-
-def _canonical(link: tuple[str, str]) -> tuple[str, str]:
-    """Return the order-independent key of a bidirectional link."""
-    first, second = sorted(link)
-    return (first, second)
+from models import Network, link_key
 
 
 @dataclass(frozen=True)
@@ -63,7 +57,7 @@ class ReservationTable:
 
     def can_use_link(self, link: tuple[str, str], turn: int) -> bool:
         """Return True when a link is known and has free capacity."""
-        key = _canonical(link)
+        key = link_key(link[0], link[1])
         connection = self.network.connections.get(key)
         if connection is None:
             return False
@@ -83,10 +77,10 @@ class ReservationTable:
             )
             return
         if step.link is not None:
-            key = _canonical(step.link)
-            link_key = (key, step.turn)
-            self.link_use[link_key] = (
-                self.link_use.get(link_key, 0) + 1
+            key = link_key(step.link[0], step.link[1])
+            entry = (key, step.turn)
+            self.link_use[entry] = (
+                self.link_use.get(entry, 0) + 1
             )
 
     def reserve_route(self, route: Route) -> None:
@@ -101,9 +95,9 @@ class ReservationTable:
                 and step.turn == previous.turn + 1
                 and step.zone != previous.zone
             ):
-                key = _canonical((previous.zone, step.zone))
-                link_key = (key, step.turn)
-                self.link_use[link_key] = (
-                    self.link_use.get(link_key, 0) + 1
+                key = link_key(previous.zone, step.zone)
+                entry = (key, step.turn)
+                self.link_use[entry] = (
+                    self.link_use.get(entry, 0) + 1
                 )
             previous = step

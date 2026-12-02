@@ -5,7 +5,7 @@ from __future__ import annotations
 import heapq
 
 from graph import ensure_path
-from models import Network, ZoneType
+from models import Network, ZoneType, link_key
 from reservations import ReservationTable, Route, Step
 
 
@@ -88,7 +88,7 @@ def find_route(
             arrival = turn + target.cost
             if arrival > horizon:
                 continue
-            first, second = sorted((zone, neighbor))
+            first, second = link_key(zone, neighbor)
             link = (first, second)
             if not reservations.can_use_link(link, move_turn):
                 continue
