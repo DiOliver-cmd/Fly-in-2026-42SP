@@ -73,3 +73,11 @@ def test_planning_is_deterministic() -> None:
     second = plan_fleet(network)
     assert makespan(first) == makespan(second)
     assert first == second
+
+
+def test_medium03_link_capacity() -> None:
+    """Planned routes respect the merge_point-goal link capacity."""
+    network = load_map("medium", "03_priority_puzzle.txt")
+    routes = plan_fleet(network)
+    assert len(routes) == network.nb_drones
+    assert_reservations_valid(network, routes)

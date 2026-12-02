@@ -90,6 +90,20 @@ class ReservationTable:
             )
 
     def reserve_route(self, route: Route) -> None:
-        """Reserve every step of a route in order."""
+        """Reserve every step and the links used by normal moves."""
+        previous: Step | None = None
         for step in route.steps:
             self.reserve_step(step)
+            if (
+                previous is not None
+                and previous.zone is not None
+                and step.zone is not None
+                and step.turn == previous.turn + 1
+                and step.zone != previous.zone
+            ):
+                key = _canonical((previous.zone, step.zone))
+                link_key = (key, step.turn)
+                self.link_use[link_key] = (
+                    self.link_use.get(link_key, 0) + 1
+                )
+            previous = step
