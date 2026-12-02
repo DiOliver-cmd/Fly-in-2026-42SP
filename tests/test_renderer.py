@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import sys
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,53 @@ def test_broken_stream_does_not_raise() -> None:
     network = load_map("easy", "01_linear_path.txt")
     turns = _pipeline(network)
     render_turns(network, turns, stream=_Broken(), use_color=True)
+
+
+def test_default_stream_is_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without a stream, rendering goes to stderr and never to stdout."""
+    network = load_map("easy", "01_linear_path.txt")
+    turns = _pipeline(network)
+    buf = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", buf)
+    render_turns(network, turns, use_color=False)
+    assert "Makespan:" in buf.getvalue()
+    assert capsys.readouterr().out == ""
+
+
+def test_idle_turn_renders_marker() -> None:
+    """A turn with no moves is rendered with an idle marker."""
+    network = load_map("easy", "01_linear_path.txt")
+    turns = [Turn(number=1, moves=())]
+    out = io.StringIO()
+    render_turns(network, turns, stream=out, use_color=False)
+    assert "idle" in out.getvalue()
+
+
+def test_empty_turns_makespan_zero() -> None:
+    """Rendering no turns reports a makespan of zero without raising."""
+    network = load_map("easy", "01_linear_path.txt")
+    out = io.StringIO()
+    render_turns(network, [], stream=out, use_color=False)
+    text = out.getvalue()
+    assert "Makespan:" in text
+    assert "0" in text
+
+
+class _NoIsatty(io.StringIO):
+    """A stream whose isatty check raises an OSError."""
+
+    def isatty(self) -> bool:
+        """Raise an OSError to simulate an unreliable terminal check."""
+        raise OSError("boom")
+
+
+def test_isatty_error_disables_color() -> None:
+    """An isatty failure falls back to plain output without raising."""
+    network = load_map("easy", "01_linear_path.txt")
+    turns = _pipeline(network)
+    out = _NoIsatty()
+    render_turns(network, turns, stream=out, use_color=None)
+    assert "\x1b" not in out.getvalue()
