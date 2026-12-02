@@ -122,5 +122,8 @@ def test_reserve_route_reserves_every_step() -> None:
     assert table.zone_use[("a", 1)] == 1
     assert table.zone_use[("b", 2)] == 2
     assert table.link_use[(("a", "b"), 1)] == 1
+    assert table.link_use[(("a", "start"), 1)] == 1
+    assert table.link_use[(("a", "b"), 2)] == 1
+    assert table.link_use[(("b", "goal"), 3)] == 1
     assert ("start", 0) not in table.zone_use
     assert ("goal", 3) not in table.zone_use
