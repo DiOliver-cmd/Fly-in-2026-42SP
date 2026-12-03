@@ -1,18 +1,92 @@
 # Referência em português do Makefile do projeto Fly-In.
 # Uso (a partir da raiz do repositório):
-#   make -f Guias/Makefile.pt-BR <alvo>
+#   make -f Guias/Makefile.pt-BR <alvo> [mapa]
 #
 # Os nomes dos alvos, variáveis e comandos permanecem em inglês para manter
-# a fidelidade técnica com o subject. Apenas os comentários estão em português.
+# a fidelidade técnica com o subject. Apenas os comentários e a ajuda estão
+# em português.
 #
 # Variáveis:
 #   PYTHON  interpretador usado (padrão: python3)
-#   MAP     mapa passado para run/debug (padrão: maps/easy/01_linear_path.txt)
+#   MAP     mapa passado para run/render/gui/debug
+#           (padrão: maps/easy/01_linear_path.txt)
+#
+# Mapas como segundo argumento (ex.: make -f Guias/Makefile.pt-BR gui puzzle):
+#   linear fork capacity trap loop puzzle maze hell ultimate challenger
 
-.PHONY: install run render debug test clean lint lint-strict
+.DEFAULT_GOAL := help
+
+.PHONY: help install run render gui debug test memcheck clean lint lint-strict
 
 PYTHON ?= python3
+
+# Aliases curtos de mapa, usados como alvo extra.
+MAP_linear := maps/easy/01_linear_path.txt
+MAP_fork := maps/easy/02_simple_fork.txt
+MAP_capacity := maps/easy/03_basic_capacity.txt
+MAP_trap := maps/medium/01_dead_end_trap.txt
+MAP_loop := maps/medium/02_circular_loop.txt
+MAP_puzzle := maps/medium/03_priority_puzzle.txt
+MAP_maze := maps/hard/01_maze_nightmare.txt
+MAP_hell := maps/hard/02_capacity_hell.txt
+MAP_ultimate := maps/hard/03_ultimate_challenge.txt
+MAP_challenger := maps/challenger/01_the_impossible_dream.txt
+
+MAP_ALIASES := linear fork capacity trap loop puzzle maze hell ultimate challenger
+.PHONY: $(MAP_ALIASES)
+
+# Escolhe o primeiro alias de mapa passado como alvo; MAP= na linha de comando vence.
+_ALIAS_GOALS := $(filter $(MAP_ALIASES),$(MAKECMDGOALS))
+ifneq ($(_ALIAS_GOALS),)
+MAP := $(firstword $(foreach alias,$(_ALIAS_GOALS),$(MAP_$(alias))))
+endif
+
 MAP ?= maps/easy/01_linear_path.txt
+
+# Alvos de alias são vazios; servem apenas para selecionar MAP acima.
+$(MAP_ALIASES):
+	@:
+
+# Mostra a ajuda (alvo padrão).
+help:
+	@echo "Fly-In — alvos e flags do Makefile"
+	@echo ""
+	@echo "Uso: make -f Guias/Makefile.pt-BR <alvo> [mapa] [VAR=valor]"
+	@echo ""
+	@echo "Alvos:"
+	@echo "  help         Mostra esta ajuda (padrão)"
+	@echo "  install      Instala flake8, mypy e pytest"
+	@echo "  run          Executa o simulador (stdout padrão)"
+	@echo "  render       Executa forçando a visualização ANSI"
+	@echo "  gui          Abre a interface gráfica (Tkinter)"
+	@echo "  debug        Executa sob o depurador pdb"
+	@echo "  test         Roda a suíte pytest"
+	@echo "  memcheck     Verifica vazamento de memória"
+	@echo "  lint         flake8 + mypy (flags do subject)"
+	@echo "  lint-strict  flake8 + mypy --strict"
+	@echo "  clean        Remove caches"
+	@echo ""
+	@echo "Mapas (segundo argumento):"
+	@echo "  linear       $(MAP_linear)"
+	@echo "  fork         $(MAP_fork)"
+	@echo "  capacity     $(MAP_capacity)"
+	@echo "  trap         $(MAP_trap)"
+	@echo "  loop         $(MAP_loop)"
+	@echo "  puzzle       $(MAP_puzzle)"
+	@echo "  maze         $(MAP_maze)"
+	@echo "  hell         $(MAP_hell)"
+	@echo "  ultimate     $(MAP_ultimate)"
+	@echo "  challenger   $(MAP_challenger)"
+	@echo ""
+	@echo "Exemplos:"
+	@echo "  make -f Guias/Makefile.pt-BR run puzzle"
+	@echo "  make -f Guias/Makefile.pt-BR render hell"
+	@echo "  make -f Guias/Makefile.pt-BR gui challenger"
+	@echo "  make -f Guias/Makefile.pt-BR run MAP=maps/easy/02_simple_fork.txt"
+	@echo ""
+	@echo "Variáveis:"
+	@echo "  MAP=<arquivo>  Sobrescreve o mapa (prioridade sobre o alias)"
+	@echo "  PYTHON=<bin>   Interpretador (padrão: python3)"
 
 # Instala as dependências de desenvolvimento.
 install:
@@ -26,6 +100,11 @@ run:
 render:
 	$(PYTHON) fly_in.py $(MAP) --render
 
+# Abre a interface gráfica Tkinter para o mapa indicado por MAP.
+gui:
+	@scripts/ensure_tk.sh "$(PYTHON)"
+	$(PYTHON) fly_in.py $(MAP) --gui
+
 # Executa o simulador sob o depurador pdb.
 debug:
 	$(PYTHON) -m pdb fly_in.py $(MAP)
@@ -33,6 +112,10 @@ debug:
 # Roda a suíte de testes.
 test:
 	$(PYTHON) -m pytest -q
+
+# Verifica se o pipeline acumula objetos entre execuções.
+memcheck:
+	$(PYTHON) scripts/check_memory.py
 
 # Remove caches gerados por Python, mypy e pytest.
 clean:
