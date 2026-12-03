@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+import gui
 from graph import NoPathError, ensure_path
 from output import format_turns
 from parser import ParseError, parse_map
@@ -11,18 +12,23 @@ from pathfinder import PlanningError, plan_fleet
 from renderer import render_turns
 from simulation import SimulationError, simulate
 
-_USAGE = "usage: fly_in.py <map> [--render]"
+_USAGE = "usage: fly_in.py <map> [--render] [--gui]"
 
 
-def _parse_args(argv: list[str]) -> tuple[str, bool] | None:
-    """Parse the map path and optional --render flag."""
+def _parse_args(argv: list[str]) -> tuple[str, bool, bool] | None:
+    """Parse the map path and optional --render/--gui flags."""
     path: str | None = None
     force_render = False
+    use_gui = False
     for arg in argv:
         if arg == "--render":
             if force_render:
                 return None
             force_render = True
+        elif arg == "--gui":
+            if use_gui:
+                return None
+            use_gui = True
         elif arg.startswith("-"):
             return None
         elif path is None:
@@ -31,7 +37,7 @@ def _parse_args(argv: list[str]) -> tuple[str, bool] | None:
             return None
     if path is None:
         return None
-    return path, force_render
+    return path, force_render, use_gui
 
 
 def _stderr_is_tty() -> bool:
@@ -48,7 +54,7 @@ def main(argv: list[str]) -> int:
     if parsed is None:
         print(_USAGE, file=sys.stderr)
         return 1
-    path, force_render = parsed
+    path, force_render, use_gui = parsed
     try:
         network = parse_map(path)
         ensure_path(network)
@@ -56,6 +62,8 @@ def main(argv: list[str]) -> int:
         turns = simulate(network, routes)
         print(format_turns(turns))
         sys.stdout.flush()
+        if use_gui:
+            gui.run_gui(network, turns)
         if force_render:
             render_turns(network, turns, use_color=True)
         elif _stderr_is_tty():
@@ -72,6 +80,7 @@ def main(argv: list[str]) -> int:
         NoPathError,
         PlanningError,
         SimulationError,
+        gui.GuiError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
