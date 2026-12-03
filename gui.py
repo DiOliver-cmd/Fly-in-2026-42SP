@@ -8,10 +8,15 @@ command-line build usable on machines without a graphical toolkit.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import loader
+from graph import NoPathError
 from models import Network, Zone, ZoneType
-from simulation import Move, Turn
+from parser import ParseError
+from pathfinder import PlanningError
+from simulation import Move, SimulationError, Turn
 
 if TYPE_CHECKING:
     import tkinter as tk
@@ -55,6 +60,8 @@ _LABEL_GAP = 3.0
 _LABEL_ROWS = 24
 _LABEL_GRID_STEP = 6.0
 _LEADER = "#cbd5e1"
+
+_REPO_ROOT = Path(__file__).resolve().parent
 
 _Rect = tuple[float, float, float, float]
 _Point = tuple[float, float]
@@ -216,6 +223,52 @@ def place_labels(
     return positions
 
 
+def list_maps(root: Path) -> list[tuple[str, str]]:
+    """Return sorted ``(label, path)`` pairs for every map below ``root``.
+
+    The search uses ``root / "maps"`` when that directory exists and
+    falls back to ``root`` itself otherwise. Only ``*.txt`` files are
+    returned. Labels are POSIX-style paths relative to the map directory,
+    without the suffix, so ``easy/01_linear_path`` is easy to read.
+    """
+    base = root / "maps"
+    if not base.is_dir():
+        base = root
+    entries: list[tuple[str, str]] = []
+    for path in base.rglob("*.txt"):
+        if not path.is_file():
+            continue
+        label = path.relative_to(base).with_suffix("").as_posix()
+        entries.append((label, str(path.resolve())))
+    entries.sort(key=lambda entry: entry[0])
+    return entries
+
+
+def _select_map_label(
+    choices: list[tuple[str, str]], path: str | None
+) -> str | None:
+    """Return the selector label that matches the active map path."""
+    if path is None:
+        return None
+    try:
+        target = Path(path).resolve()
+    except OSError:
+        return None
+    for label, candidate in choices:
+        try:
+            if Path(candidate).resolve() == target:
+                return label
+        except OSError:
+            continue
+    return None
+
+
+def _reload_state(path: str) -> tuple[Network, list[Turn], int]:
+    """Load ``path`` and return fresh data reset to the first turn."""
+    network, turns = loader.load_map(path)
+    return network, turns, 0
+
+
 def _derived_hex(word: str) -> str:
     """Build a stable colour from the character codes of a word."""
     total = sum(ord(char) for char in word.strip().lower())
@@ -235,6 +288,7 @@ class _GuiApp:
         root: tk.Tk,
         network: Network,
         turns: list[Turn],
+        path: str | None = None,
     ) -> None:
         """Store the data, build the widgets and project the zones."""
         self._tk = tk_module
@@ -242,12 +296,26 @@ class _GuiApp:
         self._root = root
         self._network = network
         self._turns = turns
+        self._path = path
         self._index = 0
         self._playing = False
         self._after_id: str | None = None
+        self._map_choices = list_maps(_REPO_ROOT)
+        self._path_by_label = {
+            label: candidate for label, candidate in self._map_choices
+        }
+        self._current_label = _select_map_label(
+            self._map_choices, path
+        )
         self._canvas: tk.Canvas
         self._play_button: ttk.Button
         self._turn_var: tk.StringVar
+        self._subtitle_var: tk.StringVar
+        self._makespan_var: tk.StringVar
+        self._selector_var: tk.StringVar
+        self._status_var: tk.StringVar
+        self._map_selector: ttk.Combobox
+        self._status_label: ttk.Label
         self._zone_centers = self._compute_centers()
         self._label_positions: dict[str, _Point] = {}
         self._make_root()
@@ -310,6 +378,18 @@ class _GuiApp:
             font=(_SANS, 10),
         )
         style.configure(
+            "Status.TLabel",
+            background=_PANEL_BG,
+            foreground=_MUTED,
+            font=(_SANS, 10),
+        )
+        style.configure(
+            "Error.TLabel",
+            background=_PANEL_BG,
+            foreground="#b91c1c",
+            font=(_SANS, 10),
+        )
+        style.configure(
             "Title.TLabel",
             background=_PANEL_BG,
             foreground=_INK,
@@ -337,7 +417,7 @@ class _GuiApp:
         )
 
     def _build_widgets(self) -> None:
-        """Create the header, canvas and control bar."""
+        """Create the header, map selector, canvas and controls."""
         shell = self._ttk.Frame(
             self._root, padding=(20, 16, 20, 10)
         )
@@ -347,13 +427,31 @@ class _GuiApp:
         self._ttk.Label(
             header, text="FLY-IN", style="Title.TLabel"
         ).pack(side="left")
-        subtitle = (
-            f"{self._network.start}  \u2192  {self._network.end}"
-            f"   \u00b7   {self._network.nb_drones} drones"
+        self._subtitle_var = self._tk.StringVar(
+            master=self._root, value=self._subtitle_text()
         )
         self._ttk.Label(
-            header, text=subtitle, style="Muted.TLabel"
+            header, textvariable=self._subtitle_var, style="Muted.TLabel"
         ).pack(side="left", padx=(14, 0))
+        self._selector_var = self._tk.StringVar(
+            master=self._root, value=self._current_label or ""
+        )
+        selector = self._ttk.Frame(header)
+        selector.pack(side="right")
+        self._ttk.Label(
+            selector, text="Mapa", style="Muted.TLabel"
+        ).pack(side="left", padx=(0, 6))
+        self._map_selector = self._ttk.Combobox(
+            selector,
+            textvariable=self._selector_var,
+            values=[label for label, _ in self._map_choices],
+            state="readonly",
+            width=34,
+        )
+        self._map_selector.pack(side="left")
+        self._map_selector.bind(
+            "<<ComboboxSelected>>", self._on_map_selected
+        )
         self._canvas = self._tk.Canvas(
             shell,
             width=_CANVAS_W,
@@ -381,11 +479,70 @@ class _GuiApp:
         self._ttk.Label(
             controls, textvariable=self._turn_var, style="Turn.TLabel"
         ).pack(side="left", padx=(22, 0))
+        self._makespan_var = self._tk.StringVar(
+            master=self._root,
+            value=f"Makespan: {self._makespan()}",
+        )
         self._ttk.Label(
             controls,
-            text=f"Makespan: {self._makespan()}",
+            textvariable=self._makespan_var,
             style="Muted.TLabel",
         ).pack(side="right")
+        self._status_var = self._tk.StringVar(master=self._root, value="")
+        self._status_label = self._ttk.Label(
+            shell,
+            textvariable=self._status_var,
+            style="Status.TLabel",
+            anchor="w",
+        )
+        self._status_label.pack(fill="x", pady=(6, 0))
+
+    def _subtitle_text(self) -> str:
+        """Return the header subtitle for the current network."""
+        return (
+            f"{self._network.start}  \u2192  {self._network.end}"
+            f"   \u00b7   {self._network.nb_drones} drones"
+        )
+
+    def _on_map_selected(self, event: Any) -> None:
+        """Reload the chosen map without discarding the old view on error."""
+        label = self._selector_var.get()
+        path = self._path_by_label.get(label)
+        if path is None:
+            return
+        self._pause()
+        try:
+            network, turns, index = _reload_state(path)
+        except (
+            OSError,
+            ParseError,
+            NoPathError,
+            PlanningError,
+            SimulationError,
+        ) as exc:
+            self._set_status(
+                f"Erro ao carregar {label}: {exc}", error=True
+            )
+            self._selector_var.set(self._current_label or "")
+            return
+        self._network = network
+        self._turns = turns
+        self._path = path
+        self._index = index
+        self._zone_centers = self._compute_centers()
+        self._label_positions = {}
+        self._current_label = label
+        self._selector_var.set(label)
+        self._subtitle_var.set(self._subtitle_text())
+        self._makespan_var.set(f"Makespan: {self._makespan()}")
+        self._set_status(f"Carregado: {label}", error=False)
+        self._redraw()
+
+    def _set_status(self, text: str, error: bool) -> None:
+        """Show a short status message, in red when it reports an error."""
+        self._status_var.set(text)
+        style = "Error.TLabel" if error else "Status.TLabel"
+        self._status_label.configure(style=style)
 
     def _redraw(self) -> None:
         """Repaint the whole canvas for the current turn."""
@@ -845,12 +1002,17 @@ class _GuiApp:
         self._root.destroy()
 
 
-def run_gui(network: Network, turns: list[Turn]) -> None:
+def run_gui(
+    network: Network,
+    turns: list[Turn],
+    path: str | None = None,
+) -> None:
     """Display the network and simulated drones in a Tk window.
 
-    The toolkit is imported lazily so importing this module works on
-    systems without Tk. A missing toolkit or a missing display is
-    reported as :class:`GuiError` instead of leaking a traceback.
+    ``path`` is the map currently shown; it is preselected in the map
+    selector. The toolkit is imported lazily so importing this module
+    works on systems without Tk. A missing toolkit or a missing display
+    is reported as :class:`GuiError` instead of leaking a traceback.
     """
     try:
         import tkinter as tk
@@ -863,5 +1025,5 @@ def run_gui(network: Network, turns: list[Turn]) -> None:
         root = tk.Tk()
     except tk.TclError:
         raise GuiError("cannot open window (no display)") from None
-    app = _GuiApp(tk, ttk, root, network, turns)
+    app = _GuiApp(tk, ttk, root, network, turns, path)
     app.start()

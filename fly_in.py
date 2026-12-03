@@ -5,12 +5,13 @@ from __future__ import annotations
 import sys
 
 import gui
-from graph import NoPathError, ensure_path
+from graph import NoPathError
+from loader import load_map
 from output import format_turns
-from parser import ParseError, parse_map
-from pathfinder import PlanningError, plan_fleet
+from parser import ParseError
+from pathfinder import PlanningError
 from renderer import render_turns
-from simulation import SimulationError, simulate
+from simulation import SimulationError
 
 _USAGE = "usage: fly_in.py <map> [--render] [--gui]"
 
@@ -56,14 +57,11 @@ def main(argv: list[str]) -> int:
         return 1
     path, force_render, use_gui = parsed
     try:
-        network = parse_map(path)
-        ensure_path(network)
-        routes = plan_fleet(network)
-        turns = simulate(network, routes)
+        network, turns = load_map(path)
         print(format_turns(turns))
         sys.stdout.flush()
         if use_gui:
-            gui.run_gui(network, turns)
+            gui.run_gui(network, turns, path)
         if force_render:
             render_turns(network, turns, use_color=True)
         elif _stderr_is_tty():

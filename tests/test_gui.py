@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 import fly_in
 import gui
+import loader
 from graph import ensure_path
 from models import Network
 from output import format_turns
@@ -29,10 +32,13 @@ def test_main_gui_calls_runner(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """--gui runs the viewer once after the normal movement output."""
-    calls: list[tuple[Network, list[Turn]]] = []
+    calls: list[tuple[Network, list[Turn], str | None]] = []
 
-    def fake_runner(network: Network, turns: list[Turn]) -> None:
-        calls.append((network, turns))
+    def fake_runner(
+        network: Network, turns: list[Turn], path: str | None
+    ) -> None:
+        """Record the arguments passed by the CLI."""
+        calls.append((network, turns, path))
 
     monkeypatch.setattr(gui, "run_gui", fake_runner)
     expected_network, expected_turns = _pipeline()
@@ -42,9 +48,10 @@ def test_main_gui_calls_runner(
     assert out == format_turns(expected_turns) + "\n"
     assert err == ""
     assert len(calls) == 1
-    network, turns = calls[0]
+    network, turns, path = calls[0]
     assert network == expected_network
     assert turns == expected_turns
+    assert path == MAP_PATH
 
 
 def test_main_gui_error_returns_1(
@@ -53,7 +60,10 @@ def test_main_gui_error_returns_1(
 ) -> None:
     """A GUI failure is reported on stderr without a traceback."""
 
-    def boom(network: Network, turns: list[Turn]) -> None:
+    def boom(
+        network: Network, turns: list[Turn], path: str | None
+    ) -> None:
+        """Raise a GUI error to simulate a viewer failure."""
         raise gui.GuiError("boom")
 
     monkeypatch.setattr(gui, "run_gui", boom)
@@ -73,6 +83,55 @@ def test_parse_args_gui_flag() -> None:
     )
     assert fly_in._parse_args([MAP_PATH, "--gui", "--gui"]) is None
     assert fly_in._parse_args([MAP_PATH, "--bogus"]) is None
+
+
+def test_list_maps_lists_reference_maps() -> None:
+    """Every reference map is discovered once and sorted by label."""
+    entries = gui.list_maps(ROOT)
+    labels = [label for label, _ in entries]
+    assert len(entries) == 10
+    assert labels == sorted(labels)
+    assert len(set(labels)) == 10
+    assert "easy/01_linear_path" in labels
+    for label, path in entries:
+        assert Path(path).is_file()
+        assert label.endswith(Path(path).stem)
+
+
+def test_list_maps_accepts_maps_directory() -> None:
+    """Passing the repository root or its maps directory is equivalent."""
+    assert gui.list_maps(ROOT) == gui.list_maps(ROOT / "maps")
+
+
+def test_select_map_label_matches_path() -> None:
+    """The active map path maps back to its selector label."""
+    choices = gui.list_maps(ROOT)
+    assert (
+        gui._select_map_label(choices, MAP_PATH)
+        == "easy/01_linear_path"
+    )
+    assert gui._select_map_label(choices, None) is None
+    assert gui._select_map_label(choices, "/missing/map.txt") is None
+
+
+def test_reload_state_resets_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reloading returns fresh data reset to the first turn."""
+    expected_network, expected_turns = _pipeline()
+    seen: list[str] = []
+
+    def fake_load(path: str) -> tuple[Network, list[Turn]]:
+        """Return fixed data while recording the requested path."""
+        seen.append(path)
+        return expected_network, expected_turns
+
+    monkeypatch.setattr(loader, "load_map", fake_load)
+    network, turns, index = gui._reload_state(MAP_PATH)
+    assert network is expected_network
+    assert turns is expected_turns
+    assert index == 0
+    assert seen == [MAP_PATH]
 
 
 def _label_rects(

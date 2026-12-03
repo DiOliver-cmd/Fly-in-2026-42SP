@@ -88,9 +88,10 @@ def test_main_keyboard_interrupt(
     """An interrupt is reported with exit code 130."""
 
     def interrupt(path: str) -> None:
+        """Simulate a keyboard interrupt while loading a map."""
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(fly_in, "parse_map", interrupt)
+    monkeypatch.setattr(fly_in, "load_map", interrupt)
     code = fly_in.main(["anything"])
     out, err = capsys.readouterr()
     assert code == 130
